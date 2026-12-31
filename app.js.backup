@@ -1,0 +1,869 @@
+// LaciKu - Aplikasi Kasir dan Pembukuan
+// State Management
+let currentUser = null;
+let currentPage = 'login';
+let cart = [];
+let currentEditId = null;
+let currentEditType = null;
+
+// Initialize Application
+document.addEventListener('DOMContentLoaded', function() {
+    initializeDemoData();
+    checkAuth();
+});
+
+// Initialize Demo Data
+function initializeDemoData() {
+    if (!localStorage.getItem('initialized')) {
+        // Demo Users
+        const users = [
+            { id: 1, username: 'admin', password: 'admin123', role: 'admin', name: 'Administrator' },
+            { id: 2, username: 'kasir', password: 'kasir123', role: 'kasir', name: 'Kasir 1' }
+        ];
+        localStorage.setItem('users', JSON.stringify(users));
+
+        // Demo Categories
+        const categories = [
+            { id: 1, name: 'Minuman', icon: '🥤' },
+            { id: 2, name: 'Makanan', icon: '🍔' },
+            { id: 3, name: 'Snack', icon: '🍿' }
+        ];
+        localStorage.setItem('categories', JSON.stringify(categories));
+
+        // Demo Products
+        const products = [
+            { id: 1, name: 'Kopi Susu', categoryId: 1, price: 15000, stock: 50, image: '', promo: false, promoPrice: 0 },
+            { id: 2, name: 'Es Teh Manis', categoryId: 1, price: 8000, stock: 100, image: '', promo: false, promoPrice: 0 },
+            { id: 3, name: 'Nasi Goreng', categoryId: 2, price: 20000, stock: 30, image: '', promo: true, promoPrice: 18000 },
+            { id: 4, name: 'Mie Goreng', categoryId: 2, price: 18000, stock: 25, image: '', promo: false, promoPrice: 0 },
+            { id: 5, name: 'Keripik', categoryId: 3, price: 5000, stock: 80, image: '', promo: false, promoPrice: 0 }
+        ];
+        localStorage.setItem('products', JSON.stringify(products));
+
+        // Demo Materials
+        const materials = [
+            { id: 1, name: 'Beras', unit: 'kg', stock: 100, minStock: 20 },
+            { id: 2, name: 'Gula', unit: 'kg', stock: 50, minStock: 10 },
+            { id: 3, name: 'Kopi Bubuk', unit: 'kg', stock: 30, minStock: 5 }
+        ];
+        localStorage.setItem('materials', JSON.stringify(materials));
+
+        // Initialize empty arrays
+        localStorage.setItem('transactions', JSON.stringify([]));
+        localStorage.setItem('expenses', JSON.stringify([]));
+        localStorage.setItem('initialized', 'true');
+    }
+}
+
+// Authentication
+function checkAuth() {
+    const user = localStorage.getItem('currentUser');
+    if (user) {
+        currentUser = JSON.parse(user);
+        navigateTo('dashboard');
+    } else {
+        navigateTo('login');
+    }
+}
+
+function login() {
+    const username = document.getElementById('username').value;
+    const password = document.getElementById('password').value;
+    const errorDiv = document.getElementById('loginError');
+
+    if (!username || !password) {
+        errorDiv.textContent = 'Username dan password harus diisi';
+        errorDiv.classList.remove('hidden');
+        return;
+    }
+
+    const users = JSON.parse(localStorage.getItem('users') || '[]');
+    const user = users.find(u => u.username === username && u.password === password);
+
+    if (user) {
+        currentUser = user;
+        localStorage.setItem('currentUser', JSON.stringify(user));
+        errorDiv.classList.add('hidden');
+        navigateTo('dashboard');
+    } else {
+        errorDiv.textContent = 'Username atau password salah';
+        errorDiv.classList.remove('hidden');
+    }
+}
+
+function logout() {
+    currentUser = null;
+    localStorage.removeItem('currentUser');
+    navigateTo('login');
+}
+
+// Navigation
+function navigateTo(page) {
+    currentPage = page;
+    
+    // Hide all pages
+    document.querySelectorAll('.page').forEach(p => p.classList.add('hidden'));
+    
+    // Show/hide layout elements
+    const appLayout = document.getElementById('appLayout');
+    const loginPage = document.getElementById('loginPage');
+    
+    if (page === 'login') {
+        appLayout.classList.add('hidden');
+        loginPage.classList.remove('hidden');
+        return;
+    }
+    
+    appLayout.classList.remove('hidden');
+    loginPage.classList.add('hidden');
+    
+    // Update sidebar active state
+    document.querySelectorAll('.nav-item').forEach(item => {
+        item.classList.remove('active');
+    });
+    const activeNav = document.querySelector(`[onclick="navigateTo('${page}')"]`);
+    if (activeNav) {
+        activeNav.classList.add('active');
+    }
+    
+    // Show selected page and load data
+    const selectedPage = document.getElementById(page + 'Page');
+    if (selectedPage) {
+        selectedPage.classList.remove('hidden');
+    }
+    
+    // Update user info
+    if (currentUser) {
+        document.getElementById('userName').textContent = currentUser.name;
+        document.getElementById('userRole').textContent = currentUser.role === 'admin' ? 'Administrator' : 'Kasir';
+    }
+    
+    // Load page-specific data
+    switch(page) {
+        case 'dashboard':
+            loadDashboard();
+            break;
+        case 'kasir':
+            loadMenuKasir();
+            break;
+        case 'menu':
+            loadMenuList();
+            break;
+        case 'pengeluaran':
+            loadExpenses();
+            break;
+        case 'laporan':
+            loadLaporan();
+            break;
+    }
+}
+
+function toggleSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    sidebar.classList.toggle('active');
+}
+
+// Dashboard
+function loadDashboard() {
+    const transactions = JSON.parse(localStorage.getItem('transactions') || '[]');
+    const expenses = JSON.parse(localStorage.getItem('expenses') || '[]');
+    
+    // Calculate statistics
+    const today = new Date().toISOString().split('T')[0];
+    const todayTransactions = transactions.filter(t => t.date === today);
+    const todayRevenue = todayTransactions.reduce((sum, t) => sum + t.total, 0);
+    const todayExpenses = expenses.filter(e => e.date === today).reduce((sum, e) => sum + e.amount, 0);
+    const todayProfit = todayRevenue - todayExpenses;
+    const todayTransactionCount = todayTransactions.length;
+    
+    // Update statistics
+    document.getElementById('todayRevenue').textContent = formatCurrency(todayRevenue);
+    document.getElementById('todayProfit').textContent = formatCurrency(todayProfit);
+    document.getElementById('todayTransactions').textContent = todayTransactionCount;
+    
+    // Check low stock
+    const products = JSON.parse(localStorage.getItem('products') || '[]');
+    const lowStock = products.filter(p => p.stock < 10).length;
+    document.getElementById('lowStock').textContent = lowStock;
+    
+    // Load charts
+    loadSalesChart(transactions);
+    loadTopProductsChart(transactions);
+}
+
+function loadSalesChart(transactions) {
+    const ctx = document.getElementById('salesChart');
+    if (!ctx) return;
+    
+    // Get last 7 days
+    const last7Days = [];
+    const salesData = [];
+    
+    for (let i = 6; i >= 0; i--) {
+        const date = new Date();
+        date.setDate(date.getDate() - i);
+        const dateStr = date.toISOString().split('T')[0];
+        last7Days.push(dateStr);
+        
+        const dayTotal = transactions
+            .filter(t => t.date === dateStr)
+            .reduce((sum, t) => sum + t.total, 0);
+        salesData.push(dayTotal);
+    }
+    
+    new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: last7Days.map(d => {
+                const date = new Date(d);
+                return date.getDate() + '/' + (date.getMonth() + 1);
+            }),
+            datasets: [{
+                label: 'Penjualan',
+                data: salesData,
+                borderColor: '#2E7D32',
+                backgroundColor: 'rgba(46, 125, 50, 0.1)',
+                tension: 0.4
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: false
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        callback: function(value) {
+                            return 'Rp ' + value.toLocaleString('id-ID');
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function loadTopProductsChart(transactions) {
+    const ctx = document.getElementById('topProductsChart');
+    if (!ctx) return;
+    
+    // Count product sales
+    const productSales = {};
+    transactions.forEach(t => {
+        t.items.forEach(item => {
+            if (productSales[item.name]) {
+                productSales[item.name] += item.quantity;
+            } else {
+                productSales[item.name] = item.quantity;
+            }
+        });
+    });
+    
+    // Get top 5
+    const sorted = Object.entries(productSales)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5);
+    
+    new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: sorted.map(s => s[0]),
+            datasets: [{
+                label: 'Terjual',
+                data: sorted.map(s => s[1]),
+                backgroundColor: '#2E7D32'
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: false
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        stepSize: 1
+                    }
+                }
+            }
+        }
+    });
+}
+
+// Kasir
+function loadMenuKasir() {
+    cart = [];
+    updateCartDisplay();
+    
+    const products = JSON.parse(localStorage.getItem('products') || '[]');
+    const categories = JSON.parse(localStorage.getItem('categories') || '[]');
+    const menuGrid = document.getElementById('menuGrid');
+    
+    menuGrid.innerHTML = '';
+    
+    products.forEach(product => {
+        const category = categories.find(c => c.id === product.categoryId);
+        const price = product.promo ? product.promoPrice : product.price;
+        
+        const card = document.createElement('div');
+        card.className = 'menu-card';
+        card.onclick = () => addToCart(product);
+        
+        card.innerHTML = `
+            ${product.image ? `<img src="${product.image}" alt="${product.name}">` : 
+              `<div style="height: 150px; background: #e0e0e0; display: flex; align-items: center; justify-content: center; color: #999;">
+                ${category ? category.icon : '📦'}
+              </div>`}
+            <div style="padding: 12px;">
+                <div style="font-weight: 600; margin-bottom: 4px;">${product.name}</div>
+                <div style="color: #666; font-size: 0.875rem; margin-bottom: 8px;">
+                    ${category ? category.name : 'Tanpa Kategori'}
+                </div>
+                ${product.promo ? `
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <span style="text-decoration: line-through; color: #999; font-size: 0.875rem;">
+                            ${formatCurrency(product.price)}
+                        </span>
+                        <span style="color: #DC2626; font-weight: 600;">
+                            ${formatCurrency(product.promoPrice)}
+                        </span>
+                    </div>
+                ` : `
+                    <div style="color: #2E7D32; font-weight: 600;">
+                        ${formatCurrency(price)}
+                    </div>
+                `}
+                <div style="color: #666; font-size: 0.875rem; margin-top: 4px;">
+                    Stok: ${product.stock}
+                </div>
+            </div>
+        `;
+        
+        menuGrid.appendChild(card);
+    });
+}
+
+function addToCart(product) {
+    if (product.stock <= 0) {
+        alert('Stok produk habis');
+        return;
+    }
+    
+    const existingItem = cart.find(item => item.id === product.id);
+    
+    if (existingItem) {
+        if (existingItem.quantity < product.stock) {
+            existingItem.quantity++;
+        } else {
+            alert('Stok tidak mencukupi');
+            return;
+        }
+    } else {
+        const price = product.promo ? product.promoPrice : product.price;
+        cart.push({
+            id: product.id,
+            name: product.name,
+            price: price,
+            quantity: 1,
+            stock: product.stock
+        });
+    }
+    
+    updateCartDisplay();
+}
+
+function updateCartQuantity(productId, change) {
+    const item = cart.find(i => i.id === productId);
+    if (!item) return;
+    
+    item.quantity += change;
+    
+    if (item.quantity <= 0) {
+        cart = cart.filter(i => i.id !== productId);
+    } else if (item.quantity > item.stock) {
+        alert('Stok tidak mencukupi');
+        item.quantity = item.stock;
+    }
+    
+    updateCartDisplay();
+}
+
+function removeFromCart(productId) {
+    cart = cart.filter(item => item.id !== productId);
+    updateCartDisplay();
+}
+
+function updateCartDisplay() {
+    const cartItems = document.getElementById('cartItems');
+    const subtotalEl = document.getElementById('subtotal');
+    const taxEl = document.getElementById('tax');
+    const totalEl = document.getElementById('total');
+    
+    if (cart.length === 0) {
+        cartItems.innerHTML = '<div style="text-align: center; color: #999; padding: 20px;">Keranjang kosong</div>';
+        subtotalEl.textContent = 'Rp 0';
+        taxEl.textContent = 'Rp 0';
+        totalEl.textContent = 'Rp 0';
+        return;
+    }
+    
+    let html = '';
+    let subtotal = 0;
+    
+    cart.forEach(item => {
+        const itemTotal = item.price * item.quantity;
+        subtotal += itemTotal;
+        
+        html += `
+            <div style="padding: 12px; border-bottom: 1px solid #E5E7EB; display: flex; justify-content: space-between; align-items: start;">
+                <div style="flex: 1;">
+                    <div style="font-weight: 500;">${item.name}</div>
+                    <div style="color: #666; font-size: 0.875rem;">${formatCurrency(item.price)}</div>
+                    <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px;">
+                        <button onclick="updateCartQuantity(${item.id}, -1)" class="btn btn-sm" style="padding: 4px 12px;">-</button>
+                        <span>${item.quantity}</span>
+                        <button onclick="updateCartQuantity(${item.id}, 1)" class="btn btn-sm" style="padding: 4px 12px;">+</button>
+                    </div>
+                </div>
+                <div style="text-align: right;">
+                    <div style="font-weight: 600; margin-bottom: 8px;">${formatCurrency(itemTotal)}</div>
+                    <button onclick="removeFromCart(${item.id})" style="color: #DC2626; font-size: 0.875rem;">Hapus</button>
+                </div>
+            </div>
+        `;
+    });
+    
+    cartItems.innerHTML = html;
+    
+    const tax = subtotal * 0.1; // 10% tax
+    const total = subtotal + tax;
+    
+    subtotalEl.textContent = formatCurrency(subtotal);
+    taxEl.textContent = formatCurrency(tax);
+    totalEl.textContent = formatCurrency(total);
+}
+
+function processPayment() {
+    if (cart.length === 0) {
+        alert('Keranjang kosong');
+        return;
+    }
+    
+    // Calculate total
+    const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const tax = subtotal * 0.1;
+    const total = subtotal + tax;
+    
+    // Update stock
+    const products = JSON.parse(localStorage.getItem('products') || '[]');
+    cart.forEach(cartItem => {
+        const product = products.find(p => p.id === cartItem.id);
+        if (product) {
+            product.stock -= cartItem.quantity;
+        }
+    });
+    localStorage.setItem('products', JSON.stringify(products));
+    
+    // Save transaction
+    const transactions = JSON.parse(localStorage.getItem('transactions') || '[]');
+    const transaction = {
+        id: Date.now(),
+        date: new Date().toISOString().split('T')[0],
+        time: new Date().toTimeString().split(' ')[0],
+        items: cart.map(item => ({
+            name: item.name,
+            price: item.price,
+            quantity: item.quantity
+        })),
+        subtotal: subtotal,
+        tax: tax,
+        total: total,
+        cashier: currentUser.name
+    };
+    transactions.push(transaction);
+    localStorage.setItem('transactions', JSON.stringify(transactions));
+    
+    alert('Pembayaran berhasil!\nTotal: ' + formatCurrency(total));
+    
+    // Reset cart
+    cart = [];
+    loadMenuKasir();
+}
+
+// Menu & Stok
+function loadMenuList() {
+    const products = JSON.parse(localStorage.getItem('products') || '[]');
+    const categories = JSON.parse(localStorage.getItem('categories') || '[]');
+    const tbody = document.getElementById('menuTableBody');
+    
+    tbody.innerHTML = '';
+    
+    products.forEach(product => {
+        const category = categories.find(c => c.id === product.categoryId);
+        const tr = document.createElement('tr');
+        
+        tr.innerHTML = `
+            <td style="padding: 12px;">
+                ${product.image ? 
+                    `<img src="${product.image}" alt="${product.name}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 4px;">` :
+                    `<div style="width: 50px; height: 50px; background: #e0e0e0; border-radius: 4px; display: flex; align-items: center; justify-content: center;">
+                        ${category ? category.icon : '📦'}
+                    </div>`
+                }
+            </td>
+            <td style="padding: 12px;">${product.name}</td>
+            <td style="padding: 12px;">${category ? category.name : '-'}</td>
+            <td style="padding: 12px;">${formatCurrency(product.price)}</td>
+            <td style="padding: 12px;">
+                <span class="badge ${product.stock < 10 ? 'badge-danger' : 'badge-success'}">
+                    ${product.stock}
+                </span>
+            </td>
+            <td style="padding: 12px;">
+                ${product.promo ? 
+                    `<span class="badge badge-warning">Promo: ${formatCurrency(product.promoPrice)}</span>` :
+                    '-'
+                }
+            </td>
+            <td style="padding: 12px;">
+                <button onclick="editProduct(${product.id})" class="btn btn-sm" style="margin-right: 8px;">Edit</button>
+                <button onclick="deleteProduct(${product.id})" class="btn btn-sm" style="background: #DC2626;">Hapus</button>
+            </td>
+        `;
+        
+        tbody.appendChild(tr);
+    });
+}
+
+function showProductModal(productId = null) {
+    const modal = document.getElementById('productModal');
+    const form = document.getElementById('productForm');
+    const title = document.getElementById('modalTitle');
+    const imagePreview = document.getElementById('imagePreview');
+    
+    currentEditId = productId;
+    
+    if (productId) {
+        title.textContent = 'Edit Produk';
+        const products = JSON.parse(localStorage.getItem('products') || '[]');
+        const product = products.find(p => p.id === productId);
+        
+        if (product) {
+            document.getElementById('productName').value = product.name;
+            document.getElementById('productCategory').value = product.categoryId;
+            document.getElementById('productPrice').value = product.price;
+            document.getElementById('productStock').value = product.stock;
+            document.getElementById('productPromo').checked = product.promo;
+            document.getElementById('productPromoPrice').value = product.promoPrice || '';
+            
+            if (product.image) {
+                imagePreview.innerHTML = `<img src="${product.image}" alt="Preview" style="max-width: 100%; max-height: 200px; border-radius: 4px;">`;
+                imagePreview.classList.remove('hidden');
+            }
+            
+            togglePromoPrice();
+        }
+    } else {
+        title.textContent = 'Tambah Produk';
+        form.reset();
+        imagePreview.innerHTML = '';
+        imagePreview.classList.add('hidden');
+    }
+    
+    // Load categories
+    const categories = JSON.parse(localStorage.getItem('categories') || '[]');
+    const categorySelect = document.getElementById('productCategory');
+    categorySelect.innerHTML = '<option value="">Pilih Kategori</option>';
+    categories.forEach(cat => {
+        categorySelect.innerHTML += `<option value="${cat.id}">${cat.name}</option>`;
+    });
+    
+    modal.classList.remove('hidden');
+}
+
+function closeProductModal() {
+    document.getElementById('productModal').classList.add('hidden');
+    currentEditId = null;
+}
+
+function handleImageUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    
+    if (file.size > 2 * 1024 * 1024) {
+        alert('Ukuran file terlalu besar. Maksimal 2MB');
+        return;
+    }
+    
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const imagePreview = document.getElementById('imagePreview');
+        imagePreview.innerHTML = `<img src="${e.target.result}" alt="Preview" style="max-width: 100%; max-height: 200px; border-radius: 4px;">`;
+        imagePreview.classList.remove('hidden');
+    };
+    reader.readAsDataURL(file);
+}
+
+function togglePromoPrice() {
+    const promoChecked = document.getElementById('productPromo').checked;
+    const promoPriceGroup = document.getElementById('promoPriceGroup');
+    
+    if (promoChecked) {
+        promoPriceGroup.classList.remove('hidden');
+    } else {
+        promoPriceGroup.classList.add('hidden');
+        document.getElementById('productPromoPrice').value = '';
+    }
+}
+
+function saveProduct() {
+    const name = document.getElementById('productName').value;
+    const categoryId = parseInt(document.getElementById('productCategory').value);
+    const price = parseInt(document.getElementById('productPrice').value);
+    const stock = parseInt(document.getElementById('productStock').value);
+    const promo = document.getElementById('productPromo').checked;
+    const promoPrice = promo ? parseInt(document.getElementById('productPromoPrice').value) : 0;
+    
+    if (!name || !categoryId || !price || stock < 0) {
+        alert('Mohon lengkapi semua field');
+        return;
+    }
+    
+    if (promo && (!promoPrice || promoPrice >= price)) {
+        alert('Harga promo harus lebih kecil dari harga normal');
+        return;
+    }
+    
+    // Get image
+    const imagePreview = document.getElementById('imagePreview');
+    const img = imagePreview.querySelector('img');
+    const image = img ? img.src : '';
+    
+    const products = JSON.parse(localStorage.getItem('products') || '[]');
+    
+    if (currentEditId) {
+        const index = products.findIndex(p => p.id === currentEditId);
+        if (index !== -1) {
+            products[index] = {
+                ...products[index],
+                name, categoryId, price, stock, promo, promoPrice, image
+            };
+        }
+    } else {
+        const newProduct = {
+            id: Date.now(),
+            name, categoryId, price, stock, promo, promoPrice, image
+        };
+        products.push(newProduct);
+    }
+    
+    localStorage.setItem('products', JSON.stringify(products));
+    closeProductModal();
+    loadMenuList();
+}
+
+function editProduct(productId) {
+    showProductModal(productId);
+}
+
+function deleteProduct(productId) {
+    if (!confirm('Yakin ingin menghapus produk ini?')) return;
+    
+    let products = JSON.parse(localStorage.getItem('products') || '[]');
+    products = products.filter(p => p.id !== productId);
+    localStorage.setItem('products', JSON.stringify(products));
+    loadMenuList();
+}
+
+// Pengeluaran
+function loadExpenses() {
+    const expenses = JSON.parse(localStorage.getItem('expenses') || '[]');
+    const tbody = document.getElementById('expensesTableBody');
+    
+    tbody.innerHTML = '';
+    
+    expenses.sort((a, b) => new Date(b.date) - new Date(a.date)).forEach(expense => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td style="padding: 12px;">${formatDate(expense.date)}</td>
+            <td style="padding: 12px;">${expense.category}</td>
+            <td style="padding: 12px;">${expense.description}</td>
+            <td style="padding: 12px;">${formatCurrency(expense.amount)}</td>
+            <td style="padding: 12px;">
+                <button onclick="deleteExpense(${expense.id})" class="btn btn-sm" style="background: #DC2626;">Hapus</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+    
+    // Calculate total
+    const total = expenses.reduce((sum, e) => sum + e.amount, 0);
+    document.getElementById('totalExpenses').textContent = formatCurrency(total);
+}
+
+function showExpenseModal() {
+    document.getElementById('expenseModal').classList.remove('hidden');
+    document.getElementById('expenseForm').reset();
+}
+
+function closeExpenseModal() {
+    document.getElementById('expenseModal').classList.add('hidden');
+}
+
+function saveExpense() {
+    const date = document.getElementById('expenseDate').value;
+    const category = document.getElementById('expenseCategory').value;
+    const description = document.getElementById('expenseDescription').value;
+    const amount = parseInt(document.getElementById('expenseAmount').value);
+    
+    if (!date || !category || !description || !amount) {
+        alert('Mohon lengkapi semua field');
+        return;
+    }
+    
+    const expenses = JSON.parse(localStorage.getItem('expenses') || '[]');
+    const newExpense = {
+        id: Date.now(),
+        date, category, description, amount
+    };
+    expenses.push(newExpense);
+    localStorage.setItem('expenses', JSON.stringify(expenses));
+    
+    closeExpenseModal();
+    loadExpenses();
+}
+
+function deleteExpense(expenseId) {
+    if (!confirm('Yakin ingin menghapus pengeluaran ini?')) return;
+    
+    let expenses = JSON.parse(localStorage.getItem('expenses') || '[]');
+    expenses = expenses.filter(e => e.id !== expenseId);
+    localStorage.setItem('expenses', JSON.stringify(expenses));
+    loadExpenses();
+}
+
+// Laporan
+function loadLaporan() {
+    const startDate = document.getElementById('startDate').value;
+    const endDate = document.getElementById('endDate').value;
+    
+    if (!startDate || !endDate) {
+        // Set default to current month
+        const today = new Date();
+        const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+        const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+        
+        document.getElementById('startDate').value = firstDay.toISOString().split('T')[0];
+        document.getElementById('endDate').value = lastDay.toISOString().split('T')[0];
+        return;
+    }
+    
+    const transactions = JSON.parse(localStorage.getItem('transactions') || '[]');
+    const expenses = JSON.parse(localStorage.getItem('expenses') || '[]');
+    
+    // Filter by date range
+    const filteredTransactions = transactions.filter(t => t.date >= startDate && t.date <= endDate);
+    const filteredExpenses = expenses.filter(e => e.date >= startDate && e.date <= endDate);
+    
+    // Calculate summary
+    const totalRevenue = filteredTransactions.reduce((sum, t) => sum + t.total, 0);
+    const totalExpenses = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const profit = totalRevenue - totalExpenses;
+    const transactionCount = filteredTransactions.length;
+    
+    document.getElementById('reportRevenue').textContent = formatCurrency(totalRevenue);
+    document.getElementById('reportExpenses').textContent = formatCurrency(totalExpenses);
+    document.getElementById('reportProfit').textContent = formatCurrency(profit);
+    document.getElementById('reportTransactions').textContent = transactionCount;
+    
+    // Load transaction details
+    const tbody = document.getElementById('reportTableBody');
+    tbody.innerHTML = '';
+    
+    filteredTransactions.forEach(transaction => {
+        const tr = document.createElement('tr');
+        const itemsList = transaction.items.map(item => `${item.name} (${item.quantity}x)`).join(', ');
+        
+        tr.innerHTML = `
+            <td style="padding: 12px;">${formatDate(transaction.date)}</td>
+            <td style="padding: 12px;">${transaction.time}</td>
+            <td style="padding: 12px;">${itemsList}</td>
+            <td style="padding: 12px;">${formatCurrency(transaction.total)}</td>
+            <td style="padding: 12px;">${transaction.cashier}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+function exportToExcel() {
+    const startDate = document.getElementById('startDate').value;
+    const endDate = document.getElementById('endDate').value;
+    
+    if (!startDate || !endDate) {
+        alert('Mohon pilih periode laporan');
+        return;
+    }
+    
+    const transactions = JSON.parse(localStorage.getItem('transactions') || '[]');
+    const filteredTransactions = transactions.filter(t => t.date >= startDate && t.date <= endDate);
+    
+    // Create CSV content
+    let csv = 'Tanggal,Waktu,Items,Total,Kasir\n';
+    
+    filteredTransactions.forEach(t => {
+        const itemsList = t.items.map(item => `${item.name} (${item.quantity}x)`).join('; ');
+        csv += `${t.date},${t.time},"${itemsList}",${t.total},${t.cashier}\n`;
+    });
+    
+    // Download CSV
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `laporan_${startDate}_${endDate}.csv`;
+    a.click();
+    window.URL.revokeObjectURL(url);
+}
+
+// Utility Functions
+function formatCurrency(amount) {
+    return 'Rp ' + amount.toLocaleString('id-ID');
+}
+
+function formatDate(dateStr) {
+    const date = new Date(dateStr);
+    const options = { year: 'numeric', month: 'long', day: 'numeric' };
+    return date.toLocaleDateString('id-ID', options);
+}
+
+// Make functions globally available
+window.navigateTo = navigateTo;
+window.toggleSidebar = toggleSidebar;
+window.login = login;
+window.logout = logout;
+window.addToCart = addToCart;
+window.updateCartQuantity = updateCartQuantity;
+window.removeFromCart = removeFromCart;
+window.processPayment = processPayment;
+window.showProductModal = showProductModal;
+window.closeProductModal = closeProductModal;
+window.saveProduct = saveProduct;
+window.editProduct = editProduct;
+window.deleteProduct = deleteProduct;
+window.handleImageUpload = handleImageUpload;
+window.togglePromoPrice = togglePromoPrice;
+window.showExpenseModal = showExpenseModal;
+window.closeExpenseModal = closeExpenseModal;
+window.saveExpense = saveExpense;
+window.deleteExpense = deleteExpense;
+window.loadLaporan = loadLaporan;
+window.exportToExcel = exportToExcel;
